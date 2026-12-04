@@ -64,6 +64,44 @@ test("match the Web filters, retain cursors, and verify the same Router before m
     calls.push({ u, init, body });
     if (u.pathname === "/orchestrator/api/sources")
       return Response.json([{ id: "github" }, { id: "forgejo" }]);
+    if (u.pathname === "/orchestrator/api/settings")
+      return Response.json({
+        sources: [
+          {
+            id: "fixture-channel",
+            fields: [
+              { key: "clients", type: "credentials" },
+              { key: "custom", type: "future-field" },
+            ],
+          },
+        ],
+      });
+    if (u.pathname === "/orchestrator/api/policy/history")
+      return Response.json({
+        items: [
+          {
+            changes: [
+              {
+                source: "fixture-channel",
+                field: "clients",
+                from: [{ token: "old-test-secret" }],
+                to: [],
+              },
+              { source: "fixture-channel", field: "port", from: 1, to: 2 },
+              {
+                code: "worktreeAutoReclaim",
+                from: "off",
+                to: "dry-run",
+              },
+              {
+                code: "worktreeRetentionDays",
+                from: 7,
+                to: 14,
+              },
+            ],
+          },
+        ],
+      });
     if (u.pathname === "/orchestrator/api/tickets/42")
       return Response.json({
         title: "Fixture 42",
@@ -93,6 +131,35 @@ test("match the Web filters, retain cursors, and verify the same Router before m
     { id: "github", repository: "example/repo" },
     { id: "forgejo" },
   ]);
+  const settings = (
+    await readSupervision({ instance, page: "设置", filter: "source" })
+  ).data;
+  const source = settings.sources[0];
+  assert.equal(source.fields[0].type, "credentials");
+  assert.deepEqual(settings.history[0].changes, [
+    { source: source.id, field: "clients" },
+    { source: source.id, field: "port", from: 1, to: 2 },
+    { code: "worktreeAutoReclaim", from: "off", to: "dry-run" },
+    { code: "worktreeRetentionDays", from: 7, to: 14 },
+  ]);
+  const config = {
+    clients: [{ id: "example", token: "a".repeat(64) }],
+    custom: { nested: [1] },
+  };
+  await change({
+    instance,
+    command: {
+      kind: "settings",
+      block: "source:" + source.id,
+      revision: 3,
+      value: { enabled: true, config },
+    },
+  });
+  assert.equal(
+    calls.at(-1).u.pathname,
+    "/orchestrator/api/settings/source:fixture-channel",
+  );
+  assert.deepEqual(calls.at(-1).body.value.config, config);
   for (const [page, key, value] of [
     ["触发", "filter", "subscribed"],
     ["评估", "kind", "accept,reopen"],

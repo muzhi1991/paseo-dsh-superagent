@@ -151,6 +151,7 @@ function InstancePanel(
         hostId: host.id,
         compact: small,
         fullscreen: !!props.closePanel,
+        visible: !chat,
         instance: result?.instance,
         drafts: drafts.current,
         go: navigate,

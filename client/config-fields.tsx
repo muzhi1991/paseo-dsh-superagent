@@ -2,11 +2,13 @@ import { useId, useState } from "react";
 import { Switch, TextInput, View } from "react-native";
 import { ChoiceBar, ChoiceField, SuggestedInput } from "./settings-controls";
 import { Copy, Link, useSurface } from "./surface";
+import { CredentialsField } from "./credentials-field";
 import { str } from "./records";
 
 export type Field = {
   key: string;
   type: string;
+  section?: any;
   label?: any;
   hint?: any;
   advanced?: boolean;
@@ -473,6 +475,8 @@ export function FieldControl(props: Props) {
       theme: { colors },
     } = useSurface(),
     name = str(f.label) || f.key;
+  if (f.type === "credentials")
+    return <CredentialsField value={value} change={change} />;
   if (f.type === "rules") return <Rules {...props} />;
   if (f.type === "policy") return <Policies {...props} />;
   if (f.type === "rows") return <Rows {...props} />;
@@ -494,16 +498,28 @@ export function FieldControl(props: Props) {
       active: String(value ?? f.options?.[0]?.value ?? ""),
       choose: change,
     };
+    const wide =
+      f.key === "mode" ||
+      (f.options?.length ?? 0) >= 3 ||
+      (f.options?.some((o) => str(o.label).length > 4) ?? false);
     return props.rowCell ? (
       <ChoiceField {...args} />
     ) : (
       <ChoiceBar
         {...args}
         appearance="segments"
-        maxWidth={f.key === "mode" ? 420 : 240}
+        maxWidth={wide ? 420 : 240}
       />
     );
   }
+  // New source kinds can reuse any of the declared field types. Preserve unfamiliar
+  // structures until there is a control that can round-trip them without data loss.
+  if (!["text", "number", "long", "commands"].includes(f.type))
+    return (
+      <Copy
+        quiet
+      >{`当前客户端暂不支持编辑此类型（${f.type}），可在 DSH Web 中配置。`}</Copy>
+    );
   if (f.choose && labels && Object.keys(labels).length)
     return (
       <ChoiceField

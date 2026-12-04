@@ -225,3 +225,92 @@ test("a replacement connection starts with a fresh retry delay", async (t) => {
   assert.equal(reads, before + 2);
   a.close();
 });
+
+test("refresh waits until subscribers actually receive the refreshed snapshot and returns false if a subscriber closes before delivery", async () => {
+  const pool = new WatchPool();
+  let generation = 1;
+  const firstPush = Promise.withResolvers();
+  const secondPush = Promise.withResolvers();
+  const received = [];
+  const ac = new AbortController();
+  const sub = pool.subscribe(
+    "ws",
+    () => async () => ({ generation }),
+    Infinity,
+    ac.signal,
+    async (ev) => {
+      received.push(ev.data.generation);
+      if (received.length === 1) await firstPush.promise;
+      if (received.length === 2) await secondPush.promise;
+    },
+  );
+  await flush();
+  assert.deepEqual(received, [1]);
+
+  generation = 2;
+  let refreshResult;
+  const pending = pool.refresh().then((ok) => {
+    refreshResult = ok;
+  });
+  await flush();
+  // Server already read gen 2, but listener is still blocked on gen 1 -> must NOT unlock yet!
+  assert.equal(refreshResult, undefined);
+  firstPush.resolve();
+  await flush();
+  // Gen 2 push started, still awaiting delivery -> still must NOT unlock!
+  assert.deepEqual(received, [1, 2]);
+  assert.equal(refreshResult, undefined);
+  secondPush.resolve();
+  await pending;
+  assert.equal(refreshResult, true);
+
+  // If the subscriber disconnects before receiving gen 3, refresh resolves false.
+  const thirdPush = Promise.withResolvers();
+  const ac2 = new AbortController();
+  let seen2 = [];
+  const sub2 = pool.subscribe(
+    "ws",
+    () => async () => ({ generation }),
+    Infinity,
+    ac2.signal,
+    async (ev) => {
+      seen2.push(ev.data.generation);
+      if (seen2.length === 1) await thirdPush.promise;
+    },
+  );
+  await flush();
+  generation = 3;
+  const pending2 = pool.refresh();
+  await flush();
+  ac2.abort();
+  thirdPush.resolve();
+  assert.equal(await pending2, false);
+  ac.abort();
+  await Promise.all([sub, sub2]);
+
+  // If one of two shared subscribers disconnects while the refresh GET is still in flight,
+  // refresh MUST still detect the missed delivery and return false.
+  const pool2 = new WatchPool();
+  let readGate;
+  let gen = 1;
+  const read2 = async () => {
+    if (readGate) await readGate.promise;
+    return { generation: gen };
+  };
+  const a = client(pool2, read2, Infinity);
+  const b = client(pool2, read2, Infinity);
+  await flush();
+  assert.equal(a.events.at(-1).data.generation, 1);
+  assert.equal(b.events.at(-1).data.generation, 1);
+
+  gen = 2;
+  readGate = Promise.withResolvers();
+  const pendingInFlight = pool2.refresh();
+  await flush();
+  a.close();
+  readGate.resolve();
+  assert.equal(await pendingInFlight, false);
+  assert.equal(b.events.at(-1).data.generation, 2);
+  b.close();
+  await Promise.all([a.done, b.done]);
+});

@@ -53,7 +53,7 @@ export const routerWatch = defineSubscription({
 export const refresh = defineRpc({
   name: "superagent.refresh",
   input: z.object({
-    domain: z.enum(["instance", "panel", "router", "connection"]),
+    domain: z.enum(["instance", "panel", "router", "connection", "workspaces"]),
   }),
   output: z.boolean(),
 });

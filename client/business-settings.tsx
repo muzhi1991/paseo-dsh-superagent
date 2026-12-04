@@ -162,15 +162,25 @@ function History({ group, v }: { group: string; v: any }) {
             const f = (c.part ? source?.policy?.fields : source?.fields)?.find(
               (f: Field) => f.key === c.field,
             );
+            const extraField = !c.source
+              ? (v.blocks?.executor?.fields as Field[] | undefined)?.find(
+                  (item) => item.key === c.code,
+                )
+              : undefined;
             return (
               <Copy quiet key={i}>
                 {[
                   str(source?.title),
-                  str(f?.label) || changeNames[c.code] || c.code,
+                  str(f?.label) ||
+                    str(extraField?.label) ||
+                    changeNames[c.code] ||
+                    c.code,
                   c.name,
                   c.items?.join("、"),
                   c.from !== undefined
-                    ? String(c.from) + " → " + String(c.to)
+                    ? formatChangeValue(extraField, c.from) +
+                      " → " +
+                      formatChangeValue(extraField, c.to)
                     : c.to,
                 ]
                   .filter((x) => x !== undefined && x !== "")
@@ -205,10 +215,29 @@ const changeNames: Record<string, string> = {
   executionDirectory: "执行目录",
   prepareCommand: "准备命令",
   blockedCommands: "禁止调用的命令",
+  worktreeAutoReclaim: "工作区自动回收",
+  worktreeRetentionDays: "已结束工作区保留天数",
   sourceEnabled: "启用来源",
   sourceDisabled: "关闭来源",
   sourceAdmission: "来源准入",
 };
+function formatChangeValue(field: Field | undefined, value: unknown) {
+  if (field?.options) {
+    const matched = field.options.find((opt) => opt.value === String(value));
+    if (matched) return str(matched.label) || String(value);
+  }
+  return String(value);
+}
+function groupExtraFields(fields: Field[]) {
+  const groups = new Map<string, Field[]>();
+  for (const item of fields) {
+    const title = str(item.section) || "扩展设置";
+    const list = groups.get(title);
+    if (list) list.push(item);
+    else groups.set(title, [item]);
+  }
+  return Array.from(groups.entries());
+}
 type Draft = { revision: number; base: any; changes: Record<string, any> };
 function Block({ block, v, source }: { block: string; v: any; source?: any }) {
   const { confirm, go } = useSurface(),
@@ -218,6 +247,10 @@ function Block({ block, v, source }: { block: string; v: any; source?: any }) {
   const { revision, value } = machine
     ? v.form || { revision: 0, value: v.machine }
     : source || v.blocks[block];
+  const extraExecutorFields: Field[] =
+    executor && Array.isArray(v.blocks[block]?.fields)
+      ? v.blocks[block].fields
+      : [];
   const [draft, setDraft] = useSettingsDraft<Draft>(block),
     [message, setMessage] = useState("");
   const base = draft?.base || value;
@@ -226,7 +259,9 @@ function Block({ block, v, source }: { block: string; v: any; source?: any }) {
       ? draft.changes[k]
       : source && k !== "enabled"
         ? base.config[k]
-        : base[k];
+        : Object.hasOwn(base, k)
+          ? base[k]
+          : value[k];
   const edit = (key: string, next: any) => {
     setMessage("");
     setDraft((old) => ({
@@ -242,8 +277,15 @@ function Block({ block, v, source }: { block: string; v: any; source?: any }) {
       : policy
         ? [rules, policies]
         : executor
-          ? executorFields
+          ? [...executorFields, ...extraExecutorFields]
           : evalFields;
+  const allowedKeys = new Set([
+    ...fields.map((item) => item.key),
+    ...(source ? ["enabled"] : []),
+  ]);
+  const unsupportedDraftKeys = draft
+    ? Object.keys(draft.changes).filter((key) => !allowedKeys.has(key))
+    : [];
   function field(f: Field) {
     const label = str(f.label),
       val = get(f.key);
@@ -323,7 +365,14 @@ function Block({ block, v, source }: { block: string; v: any; source?: any }) {
           : "评估设置";
   function save() {
     if (!draft) return;
-    const changes = { ...draft.changes };
+    const changes: Record<string, any> = {};
+    for (const [key, val] of Object.entries(draft.changes)) {
+      if (allowedKeys.has(key)) changes[key] = val;
+    }
+    if (!Object.keys(changes).length) {
+      setMessage("当前实例不支持所修改的草稿字段，请放弃更改。");
+      return;
+    }
     try {
       for (const f of fields) {
         if (!Object.hasOwn(changes, f.key)) continue;
@@ -370,7 +419,11 @@ function Block({ block, v, source }: { block: string; v: any; source?: any }) {
       );
       return;
     }
-    const next = source ? { ...base, config: { ...base.config } } : { ...base };
+    // Build the save payload from the current instance value so keys from a previous
+    // capability set cannot leak into strict upstream schemas after a downgrade.
+    const next = source
+      ? { ...value, config: { ...value.config } }
+      : { ...value };
     for (const [k, val] of Object.entries(changes))
       (source && k !== "enabled" ? next.config : next)[k] = val;
     const restarts = source?.restarts?.some((k: string) =>
@@ -469,6 +522,16 @@ function Block({ block, v, source }: { block: string; v: any; source?: any }) {
           </Fold>
           {field(fields[4])}
         </Card>
+      )}
+      {groupExtraFields(extraExecutorFields).map(([sectionTitle, sectionFields]) => (
+        <Card key={sectionTitle} title={sectionTitle}>
+          {sectionFields.map(field)}
+        </Card>
+      ))}
+      {unsupportedDraftKeys.length > 0 && (
+        <Copy>
+          部分草稿字段不被当前实例支持，保存时将忽略这些字段，或可放弃更改以载入当前配置。
+        </Copy>
       )}
       {draft && draft.revision !== revision && (
         <Copy>

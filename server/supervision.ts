@@ -9,10 +9,24 @@ const decisionKinds: Record<string, string> = {
   unavailable: "unavailable",
   all: "",
 };
-function segment(id?: string) {
+export function segment(id?: string) {
   if (!id || id === "." || id === ".." || /[\x00-\x1f\\]/.test(id))
     throw Error("无效记录 ID");
   return encodeURIComponent(id);
+}
+export async function authorizedTarget(instance: string, signal?: AbortSignal) {
+  const resolved = await target(instance, signal);
+  const session = await rpc(
+    resolved.c,
+    "session/projections",
+    { request: { sessionId: resolved.id } },
+    signal,
+  );
+  if (session?.kind !== "sequenced")
+    throw Error(
+      "请在 Paseo 插件设置中重新验证 Router 凭据后再修改 Superagent。",
+    );
+  return resolved;
 }
 async function deployment(c: Parameters<typeof rpc>[0], signal?: AbortSignal) {
   const view = await rpc(c, "settings/describe", {}, signal);
@@ -117,7 +131,17 @@ export async function readSupervision(
             ? read("models").catch(() => null)
             : null,
         ]);
-        data = { ...settings, history: history.items, models };
+        // DSH history may include old credential arrays in field changes. The history
+        // UI displays scalar changes only; never send structured before/after values.
+        const items = history.items.map((item: any) => ({
+          ...item,
+          changes: item.changes?.map(({ from, to, ...change }: any) => ({
+            ...change,
+            ...(typeof from !== "object" && { from }),
+            ...(typeof to !== "object" && { to }),
+          })),
+        }));
+        data = { ...settings, history: items, models };
       }
       break;
   }
@@ -130,14 +154,7 @@ export async function change({
   instance: string;
   command: Command;
 }) {
-  const { c, id } = await target(instance);
-  const session = await rpc(c, "session/projections", {
-    request: { sessionId: id },
-  });
-  if (session?.kind !== "sequenced")
-    throw Error(
-      "请在 Paseo 插件设置中重新验证 Router 凭据后再修改 Superagent。",
-    );
+  const { c } = await authorizedTarget(instance);
   let path: string,
     body: unknown,
     method = "POST";

@@ -11,7 +11,14 @@ import {
   refresh,
   type Transcript,
 } from "../shared/live.ts";
+import {
+  workspacesWatch,
+  isWorkspaceItemBusy,
+  isWorkspacesViewBusy,
+  type WorkspacesSnapshot,
+} from "../shared/workspaces.ts";
 import { readSupervision } from "./supervision.ts";
+import { readWorkspaces } from "./workspaces.ts";
 import { tailReader } from "./transcript.ts";
 import { config, target, targetEvents } from "./connection.ts";
 import { WatchPool } from "./live.ts";
@@ -86,10 +93,11 @@ function canonicalRoute(r: Route): Route {
 }
 export function registerUpdates(server: PluginServerContext) {
   const panel = new WatchPool<RpcOutput<typeof view>>();
+  const workspaces = new WatchPool<WorkspacesSnapshot>();
   const router = new WatchPool<Transcript>();
   const instance = new WatchPool<string>();
   const connection = new WatchPool<RpcOutput<typeof api.connection>>();
-  const pools = { panel, router, instance, connection };
+  const pools = { panel, workspaces, router, instance, connection };
   let resolvedInstance: string | undefined;
   const resolveInstance = (actual: string) => {
     if (resolvedInstance === undefined || actual === resolvedInstance) return;
@@ -133,7 +141,15 @@ export function registerUpdates(server: PluginServerContext) {
         ? overview
         : () => (signal) =>
             readSupervision({ ...route, instance: request.instance }, signal),
-      route.page === "设置" ? 30000 : 10000,
+      route.page === "设置"
+        ? 30000
+        : route.page === "工单"
+          ? (sample) =>
+              sample?.type === "snapshot" &&
+              isWorkspaceItemBusy(sample.data.data?.workspace)
+                ? 1500
+                : 10000
+          : 10000,
       ctx.signal,
       async (sample) => {
         if (
@@ -149,6 +165,25 @@ export function registerUpdates(server: PluginServerContext) {
       },
     );
   });
+  server.handle(workspacesWatch, (request, ctx) =>
+    workspaces.subscribe(
+      request.instance,
+      () => (signal) => readWorkspaces(request.instance, signal),
+      request.poll
+        ? (sample) =>
+            sample?.type === "snapshot" && !sample.data.supported
+              ? Infinity
+              : sample?.type === "snapshot" &&
+                  sample.data.supported &&
+                  isWorkspacesViewBusy(sample.data.data)
+                ? 1500
+                : 10000
+        : Infinity,
+      ctx.signal,
+      ctx.push,
+      { retryOnError: request.poll },
+    ),
+  );
   server.handle(routerWatch, (r, ctx) =>
     router.subscribe(
       r.instance,
@@ -188,17 +223,23 @@ export function registerUpdates(server: PluginServerContext) {
       ctx.push,
     ),
   );
-  server.handle(refresh, ({ domain }) => {
-    pools[domain].refresh();
-    return true;
-  });
+  server.handle(refresh, ({ domain }) => pools[domain].refresh());
   return {
-    async write<T>(domain: "panel" | "router", perform: () => Promise<T>) {
+    async write<T>(
+      domain:
+        | "panel"
+        | "router"
+        | "workspaces"
+        | readonly ("panel" | "router" | "workspaces")[],
+      perform: () => Promise<T>,
+    ) {
       // A lost command acknowledgement can still mean DSH applied the write.
+      const targets: readonly ("panel" | "router" | "workspaces")[] =
+        typeof domain === "string" ? [domain] : domain;
       try {
         return await perform();
       } finally {
-        pools[domain].refresh();
+        for (const name of targets) pools[name].refresh();
       }
     },
     changed() {

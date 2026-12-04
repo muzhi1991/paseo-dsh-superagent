@@ -9,6 +9,7 @@ export const Surface = createContext<{
   hostId: string;
   compact: boolean;
   fullscreen: boolean;
+  visible: boolean;
   instance?: string;
   drafts: Map<string, unknown>;
   go: (r: Route) => void;

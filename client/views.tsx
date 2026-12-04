@@ -22,6 +22,7 @@ import {
   word,
 } from "./records";
 import { BusinessSettings } from "./business-settings";
+import { WorkspacesSection } from "./workspaces";
 import { filters, type Route } from "../shared/supervision";
 import type { RpcOutput } from "@getpaseo/plugin";
 import { view } from "../shared/supervision";
@@ -414,6 +415,7 @@ export function PageContents({
         </Copy>
       )}
       {more && <Link onPress={more}>加载更多</Link>}
+      {p === "执行" && <WorkspacesSection instance={result.instance} />}
     </>
   );
 }

@@ -1,6 +1,8 @@
 import { View } from "react-native";
 import { SourceLink } from "./source-link";
 import { Copy, Fold, Link, RecordLine, Section, useSurface } from "./surface";
+import { TicketWorkspaceDetails } from "./workspaces";
+import { workspaceItemSchema } from "../shared/workspaces";
 import type { Route } from "../shared/supervision";
 const words: Record<string, string> = {
   github: "GitHub",
@@ -305,6 +307,14 @@ export function Detail({ v, route }: { v: any; route: Route }) {
           />
         ))}
       </Fold>
+      {v.workspace != null && (() => {
+        const parsed = workspaceItemSchema.safeParse(v.workspace);
+        return parsed.success ? (
+          <TicketWorkspaceDetails workspace={parsed.data} />
+        ) : (
+          <Copy quiet>工作区数据格式异常，请稍后刷新。</Copy>
+        );
+      })()}
       {v.actions.retry && (
         <Link
           onPress={() => confirm("重试这张工单？", { kind: "retry", id: v.id })}

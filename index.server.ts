@@ -16,7 +16,9 @@ import {
   previewPrompts,
   promptVersions,
 } from "./shared/supervision";
+import { workspaceCommand } from "./shared/workspaces";
 import { readSupervision, change } from "./server/supervision";
+import { runWorkspaceCommand } from "./server/workspaces";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import * as api from "./shared/api";
 import {
@@ -69,7 +71,12 @@ export default function contribute(server: PluginServerContext) {
       );
     return previewPrompts.output.parse(await res.json());
   });
-  server.handle(mutate, (input) => updates.write("panel", () => change(input)));
+  server.handle(mutate, (input) =>
+    updates.write(["panel", "workspaces"], () => change(input)),
+  );
+  server.handle(workspaceCommand, (input) =>
+    updates.write(["panel", "workspaces"], () => runWorkspaceCommand(input)),
+  );
   server.handle(api.connection, async () => {
     const c = await config();
     return { url: c.url, authenticated: !!c.cookie };

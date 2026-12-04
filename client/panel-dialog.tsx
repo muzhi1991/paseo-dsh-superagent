@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { Icon, Modal } from "@getpaseo/plugin/client/ui";
 import { Action } from "./common";
-import { useSurface } from "./surface";
+import { Surface, useSurface } from "./surface";
 
 // A host-owned sheet would open beneath the sidebar's full-screen native modal.
 export function PanelDialog({
@@ -21,7 +21,8 @@ export function PanelDialog({
   onClose: () => void;
   children: ReactNode;
 }) {
-  const { theme, fullscreen } = useSurface();
+  const surface = useSurface();
+  const { theme, fullscreen } = surface;
   if (!fullscreen)
     return (
       <Modal
@@ -31,7 +32,9 @@ export function PanelDialog({
           if (!open) onClose();
         }}
       >
-        <Modal.Content>{children}</Modal.Content>
+        <Modal.Content>
+          <Surface.Provider value={surface}>{children}</Surface.Provider>
+        </Modal.Content>
       </Modal>
     );
   return (
