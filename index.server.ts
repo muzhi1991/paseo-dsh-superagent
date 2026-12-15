@@ -32,11 +32,13 @@ import {
 import { readHistory } from "./server/router";
 import { dispatch } from "./server/dispatch";
 import { registerUpdates } from "./server/updates";
+import { watchNotifications } from "./server/notifications";
 import { readPanel } from "./server/panel";
 
 export default function contribute(server: PluginServerContext) {
   server.handle(api.activeInstance, async () => (await target()).instance);
   const updates = registerUpdates(server);
+  const notifications = watchNotifications(server.notifications);
   server.handle(view, (input) => readSupervision(input));
   server.handle(transcript, (input) => readTranscript(input));
   server.handle(eventDetail, readEventDetail);
@@ -83,7 +85,10 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(api.verify, async (input) => {
     const result = await check(input);
-    if (result.saved) updates.changed();
+    if (result.saved) {
+      updates.changed();
+      void notifications.refresh();
+    }
     return result;
   });
   server.handle(api.panel, readPanel);
@@ -145,5 +150,8 @@ export default function contribute(server: PluginServerContext) {
       throw Error(v.error?.message || "DSH 未接收附件");
     return v.value.receiptId;
   });
-  return updates.dispose;
+  return () => {
+    notifications.dispose();
+    updates.dispose();
+  };
 }

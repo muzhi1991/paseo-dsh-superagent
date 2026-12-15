@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@cf-wasm/photon": "0.4.0",
-    "@getpaseo/plugin": "0.17.5",
+    "@getpaseo/plugin": "0.18.0",
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^22.20.7",
     "@types/react": "~19.2.0",

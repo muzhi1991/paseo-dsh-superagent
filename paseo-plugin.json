@@ -3,7 +3,7 @@
   "name": "DSH Superagent",
   "description": "Review Superagent tickets and continue your DSH Router conversation in Paseo.",
   "requirements": {
-    "paseo": ">=0.17.5"
+    "paseo": ">=0.18.0"
   },
   "translations": {
     "zh-CN": {

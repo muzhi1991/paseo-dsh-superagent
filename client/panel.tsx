@@ -2,7 +2,7 @@ import { instanceWatch, refresh } from "../shared/live";
 import { useSnapshot } from "./live";
 import { usePanelData } from "./panel-data";
 import { MobileFrame } from "./mobile-frame";
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
   Modal,
   View,
@@ -65,6 +65,16 @@ function InstancePanel(
     lock = useRef(false);
   const drafts = useRef(new Map<string, unknown>());
   const [problem, setProblem] = useState("");
+  const { event, filter, ticketId } = props.params;
+  useEffect(() => {
+    if (!event || (filter !== "person" && filter !== "ended")) return;
+    const routes: Route[] = [{ page: "执行", filter }];
+    if (ticketId) routes.push({ page: "工单", id: ticketId });
+    setStack(routes);
+    setChat(false);
+    showSearch(false);
+    setProblem("");
+  }, [event, filter, ticketId]);
   const route = stack[stack.length - 1],
     write = useRpc(mutate);
   const q = usePanelData(host.id, props.instance, route, !chat);
