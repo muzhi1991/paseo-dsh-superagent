@@ -30,20 +30,18 @@ async function tickets(
   since?: string,
 ) {
   const rows: Ticket[] = [];
+  // Seed all historical completions once so later metadata edits stay silent.
+  const limit = state === "ended" && since === undefined ? 200 : 20;
   let offset = 0;
   for (;;) {
-    const path = `tickets?state=${state}&limit=20&offset=${offset}`;
+    const path = `tickets?state=${state}&limit=${limit}&offset=${offset}`;
     const { items, next_offset } = ticketPage.parse(
       await management(c, path, signal),
     );
     rows.push(...items);
     if (next_offset === null || !items.length) break;
-    // DSH sorts by updatedAt descending. On startup only the newest boundary matters.
-    if (
-      state === "ended" &&
-      items.at(-1)!.updatedAt < (since ?? rows[0].updatedAt)
-    )
-      break;
+    // DSH orders by updatedAt. Include all pages tied at the boundary.
+    if (since !== undefined && items.at(-1)!.updatedAt < since) break;
     if (next_offset <= offset) throw Error("工单分页位置无效");
     offset = next_offset;
   }
@@ -54,13 +52,13 @@ export function watchNotifications(notifications: PluginNotifications) {
   const pool = new WatchPool<Snapshot>();
   const controller = new AbortController();
   let instance: string | undefined;
-  let latest = "";
+  let latestUpdate = "";
   const questions = new Map<string, string>();
-  const completions = new Set<string>();
+  const completedAt = new Map<string, string>();
 
   async function read(signal: AbortSignal) {
     const current = await target(undefined, signal);
-    const since = instance === current.instance ? latest : undefined;
+    const since = instance === current.instance ? latestUpdate : undefined;
     const [person, ended] = await Promise.all([
       tickets(current.c, "person", signal),
       tickets(current.c, "ended", signal, since),
@@ -113,9 +111,9 @@ export function watchNotifications(notifications: PluginNotifications) {
       const initial = instance !== snapshot.instance;
       if (initial) {
         instance = snapshot.instance;
-        latest = "";
+        latestUpdate = "";
         questions.clear();
-        completions.clear();
+        completedAt.clear();
       }
       const completed: Ticket[] = [];
       const waiting: Ticket[] = [];
@@ -137,20 +135,15 @@ export function watchNotifications(notifications: PluginNotifications) {
         if (
           row.stage !== "ended" ||
           row.ended?.outcome !== "completed" ||
-          row.ended.at < latest ||
-          (row.ended.at === latest && completions.has(row.id))
+          row.updatedAt < latestUpdate ||
+          completedAt.get(row.id) === row.ended.at
         )
           continue;
-        completed.push(row);
+        completedAt.set(row.id, row.ended.at);
+        if (!initial) completed.push(row);
       }
       const newest = snapshot.ended[0]?.updatedAt;
-      if (newest && newest > latest) {
-        latest = newest;
-        completions.clear();
-      }
-      for (const row of completed) {
-        if (row.ended?.at === latest) completions.add(row.id);
-      }
+      if (newest && newest > latestUpdate) latestUpdate = newest;
       if (!initial)
         await Promise.all([send("person", waiting), send("ended", completed)]);
     },

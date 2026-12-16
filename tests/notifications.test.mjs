@@ -116,4 +116,44 @@ test("one background watcher sends only fresh questions and completed tickets", 
   await watcher.refresh();
   assert.equal(sent.length, 4);
   assert.equal(sent[3].open.params.ticketId, "y");
+
+  await t.test("late completions use updatedAt and deduplicate by completion", async () => {
+    masterId = "late";
+    data.person = [];
+    const a = { ...end("a", "08"), updatedAt: "10" };
+    const historical = end("historical", "06");
+    data.ended = [a, end("stopped", "07", "stopped"), historical];
+    sent.length = 0;
+    const notified = () => sent.map((n) => n.open.params.ticketId);
+    assert.equal(await watcher.refresh(), true);
+    assert.deepEqual(sent, []);
+
+    // B finished before the previous update boundary but first appeared after it.
+    const b = { ...end("b", "09"), updatedAt: "11" };
+    data.ended.unshift(b);
+    await watcher.refresh();
+    assert.deepEqual(notified(), ["b"]);
+
+    // Metadata edits, including to a ticket on a later startup page, stay quiet.
+    historical.updatedAt = "12";
+    data.ended = [historical, b, a];
+    await watcher.refresh();
+    b.updatedAt = "13";
+    data.ended = [b, historical, a];
+    await watcher.refresh();
+    assert.equal(sent.length, 1);
+
+    // The same update boundary can also contain a newly visible completion.
+    const c = { ...end("c", "09"), updatedAt: "13" };
+    data.ended.unshift(c);
+    await watcher.refresh();
+    assert.deepEqual(notified(), ["b", "c"]);
+
+    // B was reopened and completed again between polls.
+    data.ended = [end("b", "14"), c, historical, a];
+    await watcher.refresh();
+    await watcher.refresh();
+    assert.deepEqual(notified(), ["b", "c", "b"]);
+    assert.notEqual(sent[0].key, sent[2].key);
+  });
 });
