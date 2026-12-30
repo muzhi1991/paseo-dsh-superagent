@@ -10,6 +10,7 @@ import { AppState, Platform } from "react-native";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import type { PluginSubscriptionContract } from "@getpaseo/plugin";
 import type { z } from "zod";
+import { instanceWatch } from "../shared/live";
 import { listenWhileVisible } from "./subscription";
 
 export const LiveClient = createContext<PluginClientContext | null>(null);
@@ -110,6 +111,8 @@ export function useStream<I extends z.ZodType, E extends z.ZodType, T>(
       (e) => error(e, true),
       foreground,
       observe,
+      // Allow the server’s 20 s HTTP timeout to report first.
+      contract.name === instanceWatch.name ? 25_000 : undefined,
     );
   }, [client, key, enabled, attempt, contract]);
   return {
@@ -117,7 +120,7 @@ export function useStream<I extends z.ZodType, E extends z.ZodType, T>(
     error: state.key === key ? state.error : null,
     async retry(refresh: () => Promise<unknown>) {
       if (value.current.disconnected) retry((n) => n + 1);
-      else await refresh();
+      else return await refresh();
     },
     update,
   };

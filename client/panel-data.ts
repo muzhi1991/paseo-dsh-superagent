@@ -120,7 +120,7 @@ export function usePanelData(
     if (pagingError?.key === key && !live.error && !moved) await more();
     else if (historic) await history.refetch();
     else {
-      await live.retry(() => wake({ domain: "panel" }));
+      return live.retry(() => wake({ domain: "panel" }));
     }
   }
   const error =

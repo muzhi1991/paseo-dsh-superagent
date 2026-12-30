@@ -11,6 +11,7 @@ export function listenWhileVisible<Event>(
   report: (error: unknown) => void,
   visible: () => boolean,
   observe: (change: () => void) => () => void,
+  firstEventTimeoutMs?: number,
 ) {
   let generation = 0,
     failures = 0;
@@ -39,9 +40,23 @@ export function listenWhileVisible<Event>(
         Math.min(1000 * 2 ** Math.min(failures++, 5), 30000),
       );
     }
+    // A subscription can report ready without ever delivering its initial state.
+    if (firstEventTimeoutMs !== undefined) {
+      timer = setTimeout(
+        () =>
+          failed(
+            Error(
+              "等待 DSH 连接状态超时，正在自动重试。请检查 Paseo 主机和 DSH 服务。",
+            ),
+          ),
+        firstEventTimeoutMs,
+      );
+    }
     try {
       const opened = subscribe((event) => {
         if (id !== generation) return;
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
         try {
           receive(event);
           failures = 0;

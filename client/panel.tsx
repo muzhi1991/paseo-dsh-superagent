@@ -16,6 +16,7 @@ import { type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { mutate, tabs, type Command, type Route } from "../shared/supervision";
 import { Action, Loading, Notice, errorText } from "./common";
+import { ConnectionIssue, loginRequired } from "./connection-issue";
 import { PanelDialog } from "./panel-dialog";
 import { Router } from "./router";
 import { Surface } from "./surface";
@@ -79,7 +80,9 @@ function InstancePanel(
     write = useRpc(mutate);
   const q = usePanelData(host.id, props.instance, route, !chat);
   const { result, items } = q;
-  const loading = !result && !q.error && !props.connectionError;
+  const connectionError =
+    props.connectionError ?? (loginRequired(q.error) ? q.error : null);
+  const loading = !result && !q.error && !connectionError;
   const navigate = (next: Route) => {
     setProblem("");
     setStack((s) => [...s, next]);
@@ -131,7 +134,6 @@ function InstancePanel(
   if (chat && !props.closePanel) return conversation;
   const field = (
     <TextInput
-      editable={!!props.instance}
       autoFocus={small && searching}
       accessibilityLabel="搜索工单、线程或触发"
       placeholder="搜索工单、线程或触发"
@@ -154,7 +156,38 @@ function InstancePanel(
       }}
     />
   );
-  const content = (
+  const issue = connectionError && (
+    <ConnectionIssue
+      theme={theme}
+      error={connectionError}
+      retry={props.connectionError ? props.reconnect : q.retry}
+    />
+  );
+  const content = !props.instance ? (
+    <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
+      {props.closePanel && (
+        <View style={{ alignItems: "flex-start" }}>
+          <Action theme={theme} onPress={props.closePanel}>
+            ‹ 返回 Paseo
+          </Action>
+        </View>
+      )}
+      {issue ? (
+        <ScrollView
+          contentContainerStyle={{
+            flexGrow: 1,
+            justifyContent: "center",
+            alignItems: "center",
+            padding: 16,
+          }}
+        >
+          <View style={{ width: "100%", maxWidth: 480 }}>{issue}</View>
+        </ScrollView>
+      ) : (
+        <Loading theme={theme} />
+      )}
+    </View>
+  ) : (
     <Surface.Provider
       value={{
         theme,
@@ -227,7 +260,6 @@ function InstancePanel(
               {small ? (
                 <Action
                   theme={theme}
-                  disabled={!props.instance}
                   label="搜索"
                   onPress={() => showSearch(!searching)}
                 >
@@ -240,11 +272,7 @@ function InstancePanel(
               ) : (
                 field
               )}
-              <Action
-                theme={theme}
-                disabled={!props.instance}
-                onPress={() => setChat(true)}
-              >
+              <Action theme={theme} onPress={() => setChat(true)}>
                 主 Session ↗
               </Action>
             </>
@@ -281,10 +309,8 @@ function InstancePanel(
               <Pressable
                 key={t}
                 accessibilityRole="tab"
-                disabled={!props.instance}
                 accessibilityState={{
                   selected: t === selected,
-                  disabled: !props.instance,
                 }}
                 aria-selected={t === selected}
                 onPress={() => {
@@ -318,6 +344,7 @@ function InstancePanel(
               </Pressable>
             ))}
           </View>
+          {issue}
           <ScrollView
             scrollEnabled={route.page !== "设置"}
             key={JSON.stringify(route)}
@@ -345,19 +372,15 @@ function InstancePanel(
               theme={theme}
               text={
                 problem ||
-                (props.connectionError || q.error
-                  ? errorText(props.connectionError || q.error)
-                  : "")
+                (!connectionError && q.error ? errorText(q.error) : "")
               }
             />
-            {(props.connectionError || q.error) && (
+            {!connectionError && q.error && (
               <Action
                 theme={theme}
                 onPress={async () => {
                   try {
-                    if (props.connectionError || !props.instance)
-                      await props.reconnect();
-                    else await q.retry();
+                    await q.retry();
                   } catch (e) {
                     setProblem(errorText(e));
                   }

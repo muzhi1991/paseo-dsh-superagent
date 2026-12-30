@@ -1,5 +1,6 @@
 import { ImageViewport } from "./image-viewport";
 import { enterDelivery, readSendPreferences, type Delivery } from "./send-keys";
+import { ConnectionIssue, loginRequired } from "./connection-issue";
 import { MobileFrame } from "./mobile-frame";
 import {
   useImperativeHandle,
@@ -136,6 +137,7 @@ export function Router({
     scrollOnSend = useRef(false),
     log = useRef<ScrollView>(null),
     following = useRef(true);
+  const retryRouter = () => q.retry(() => wake({ domain: "router" }));
   const disabled = pending || !q.data || !!q.error;
   async function run(fn: () => Promise<void>) {
     if (lock.current) return;
@@ -369,18 +371,22 @@ export function Router({
             </Action>
           </View>
         )}
-        <Notice theme={theme} text={error || errorText(q.error || "")} />
-        {q.error && (
-          <Action
-            theme={theme}
-            onPress={() => {
-              void q
-                .retry(() => wake({ domain: "router" }))
-                .catch((e) => report(errorText(e)));
-            }}
-          >
-            重新读取
-          </Action>
+        {q.error && loginRequired(q.error) ? (
+          <ConnectionIssue theme={theme} error={q.error} retry={retryRouter} />
+        ) : (
+          <>
+            <Notice theme={theme} text={error || errorText(q.error || "")} />
+            {q.error && (
+              <Action
+                theme={theme}
+                onPress={() =>
+                  void retryRouter().catch((e) => report(errorText(e)))
+                }
+              >
+                重新读取
+              </Action>
+            )}
+          </>
         )}
         <ScrollView
           contentContainerStyle={

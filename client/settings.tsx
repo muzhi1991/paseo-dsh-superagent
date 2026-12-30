@@ -1,12 +1,20 @@
 import { useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
-import { useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { useRpc } from "@getpaseo/plugin/client";
 import { useSnapshot } from "./live";
 import { connectionWatch } from "../shared/live";
 import * as api from "../shared/api";
-import { Action, errorText, Notice } from "./common";
+import { Action, errorText, Notice, type Theme } from "./common";
 
-export function ConnectionSettings({ theme }: PluginSurfaceProps) {
+export function ConnectionSettings({
+  theme,
+  requireToken = false,
+  onSaved,
+}: {
+  theme: Theme;
+  requireToken?: boolean;
+  onSaved?: () => void;
+}) {
   const verify = useRpc(api.verify);
   const current = useSnapshot(connectionWatch, {});
   const [edited, address] = useState<string | null>(null),
@@ -14,9 +22,11 @@ export function ConnectionSettings({ theme }: PluginSurfaceProps) {
     [result, report] = useState(""),
     [busy, lock] = useState(false);
   const url = edited ?? current.data?.url ?? "";
-  const hasCredential =
-    !!token.trim() ||
-    (current.data?.authenticated && url.trim() === current.data.url);
+  const reuse =
+    !requireToken &&
+    current.data?.authenticated &&
+    url.trim() === current.data.url;
+  const hasCredential = !!token.trim() || reuse;
   const field = {
     borderWidth: 1,
     borderColor: theme.colors.surface2,
@@ -40,6 +50,7 @@ export function ConnectionSettings({ theme }: PluginSurfaceProps) {
       if (r.saved) {
         address(null);
         setToken("");
+        onSaved?.();
       }
     } catch (e) {
       report(errorText(e));
@@ -85,7 +96,9 @@ export function ConnectionSettings({ theme }: PluginSurfaceProps) {
         placeholder="http://127.0.0.1:3083"
       />
       <Text style={{ color: theme.colors.foreground }}>
-        DSH Web 登录令牌（首次连接必填）
+        {requireToken
+          ? "新的 DSH Web 登录令牌（必填）"
+          : "DSH Web 登录令牌（首次连接必填）"}
       </Text>
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>
         在运行 Superagent 的 Web profile 启动终端或服务日志里找到「dsh
@@ -100,11 +113,7 @@ export function ConnectionSettings({ theme }: PluginSurfaceProps) {
         autoCorrect={false}
         style={field}
         value={token}
-        placeholder={
-          current.data?.authenticated && url === current.data.url
-            ? "已配置，留空沿用"
-            : "登录链接中 token 的值"
-        }
+        placeholder={reuse ? "已配置，留空沿用" : "登录链接中 token 的值"}
         onChangeText={(v) => {
           if (v && edited === null) address(url);
           setToken(v);
@@ -114,7 +123,7 @@ export function ConnectionSettings({ theme }: PluginSurfaceProps) {
       <View style={{ flexDirection: "row" }}>
         <Action
           theme={theme}
-          disabled={busy || !url}
+          disabled={busy || !url || (requireToken && !hasCredential)}
           onPress={() => check(false)}
         >
           测试连接
